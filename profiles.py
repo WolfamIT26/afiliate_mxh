@@ -74,12 +74,14 @@ def initialize(db):
             write_profile(db, page["id"], content)
 
 
+PAGE_WITH_PROFILE = """
+    SELECT pages.*, page_profiles.*
+    FROM pages LEFT JOIN page_profiles ON page_profiles.page_id = pages.id
+"""
+
+
 def get(db, page_id):
-    return db.execute("""
-        SELECT pages.*, page_profiles.*
-        FROM pages LEFT JOIN page_profiles ON page_profiles.page_id = pages.id
-        WHERE pages.id = ?
-    """, (page_id,)).fetchone()
+    return db.execute(PAGE_WITH_PROFILE + "WHERE pages.id = ?", (page_id,)).fetchone()
 
 
 def require_page(db, page_id):

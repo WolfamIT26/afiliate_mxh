@@ -1,10 +1,12 @@
 from html import escape
 from urllib.parse import urlencode
+from uuid import uuid4
 
+import page_bulk
 import profiles
 from workflow import options
 
-PAGE_SIZE = 20
+PAGE_SIZE = page_bulk.MAX_PAGES
 PROFILE_LABELS = {key: label for key, label, _ in profiles.FIELDS}
 ONBOARDING_GROUPS = (
     ("Người xem và giọng văn", ("audience", "voice")),
@@ -72,28 +74,6 @@ def save_template(db, fields):
     return settings_url(page["id"])
 
 
-def bulk_update(db, fields):
-    page_ids = tuple(dict.fromkeys(fields.get("page_ids", ())))
-    state = fields.get("state", "")
-    category = fields.get("category", "").strip()
-    if not 1 <= len(page_ids) <= PAGE_SIZE:
-        raise ValueError(f"Chọn từ 1 đến {PAGE_SIZE} Fanpage trong danh sách.")
-    if state and state not in profiles.PAGE_STATES:
-        raise ValueError("Chọn trạng thái Fanpage hợp lệ.")
-    if len(category) > 80:
-        raise ValueError("Tên nhóm cần tối đa 80 ký tự.")
-    if not (state or category):
-        raise ValueError("Chọn trạng thái hoặc nhập nhóm để cập nhật.")
-    placeholders = ", ".join("?" for _ in page_ids)
-    result = db.execute(f"""
-        UPDATE pages SET state = COALESCE(?, state), category = COALESCE(?, category)
-        WHERE id IN ({placeholders})
-    """, (state or None, category or None, *page_ids))
-    if result.rowcount != len(page_ids):
-        raise ValueError("Danh sách có Fanpage không hợp lệ. Tải lại danh sách rồi thử lại.")
-    return "/pages"
-
-
 def template_options(db, first_label):
     return options([("", first_label), *((row["id"], row["name"]) for row in profiles.template_choices(db))])
 
@@ -108,7 +88,7 @@ def directory(db, filters):
         number = max(int(filters.get("p", ["1"])[-1]), 1)
     except ValueError:
         number = 1
-    pages = db.execute("SELECT * FROM pages ORDER BY name COLLATE NOCASE, id").fetchall()
+    pages = db.execute(profiles.PAGE_WITH_PROFILE + "ORDER BY pages.name COLLATE NOCASE, pages.id").fetchall()
     categories = sorted({page["category"] for page in pages if page["category"]}, key=str.casefold)
     visible = [page for page in pages if (not category or page["category"] == category)
                and (not state or page["state"] == state)
@@ -132,6 +112,7 @@ def directory(db, filters):
     if rows:
         results = f"""
             <form method="post" action="/pages/bulk">
+                <input type="hidden" name="request_id" value="{uuid4().hex}">
                 <div class="table-wrap"><table>
                     <thead><tr><th scope="col">Chọn</th><th scope="col">Fanpage</th>
                     <th scope="col">Nhóm</th><th scope="col">Trạng thái</th><th scope="col">Page ID</th></tr></thead>
@@ -171,7 +152,8 @@ def directory_row(page):
     page_id = page["id"]
     name = escape(page["name"])
     return f"""
-        <tr><td><input type="checkbox" name="page_ids" value="{page_id}" aria-label="Chọn {name}"></td>
+        <tr><td><input type="checkbox" name="page_ids" value="{page_id}" aria-label="Chọn {name}">
+        <input type="hidden" name="version_{page_id}" value="{page_bulk.page_version(page)}"></td>
         <td><a href="{settings_url(page_id)}">{name}</a></td><td>{escape(page['category']) or '—'}</td>
         <td>{profiles.PAGE_STATES[page['state']]}</td><td>{escape(page['facebook_id'] or '') or '—'}</td></tr>
     """
