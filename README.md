@@ -16,6 +16,8 @@ Máy chủ thử nghiệm chỉ lắng nghe trên localhost. Tài khoản và ph
 
 Mở **Fanpage** để thêm trang, tìm theo tên hoặc Page ID, lọc theo nhóm và trạng thái, hoặc cập nhật các trang đã chọn. Trong cài đặt từng Fanpage, lưu hồ sơ thương hiệu, chủ đề, nguồn, CTA, quy tắc nội dung và CSKH. Dùng **Lưu cấu hình hiện tại làm mẫu** để dùng lại quy tắc nội dung khi thêm trang khác. Mẫu giữ nhóm và quy tắc, còn tên, Page ID và nhận diện được nhập riêng.
 
+Sau khi đổi trạng thái hoặc nhóm cho nhiều Fanpage, màn hình kết quả hiển thị từng trang đã cập nhật và lý do của từng trang còn lỗi. Nếu hồ sơ vừa thay đổi, mở **Xem cấu hình** rồi bấm **Thử lại** trên dòng đó. Với ID sai hoặc trang đã bị xóa, quay lại danh sách để chọn Page hiện có. Gửi lại cùng biểu mẫu sẽ mở kết quả đã lưu.
+
 **Hôm nay** tổng hợp bản nháp và lịch sắp tới. **Lịch đăng** hiển thị lịch 7 ngày theo từng Fanpage hoặc toàn hệ thống (giờ Việt Nam). Bấm vào lịch để mở bài và hủy lịch nếu cần. Khi tạm dừng hoặc lưu trữ một trang, lịch cũ được giữ và đánh dấu. Trang lưu trữ cũng không nhận bài nháp hoặc phiếu mới. Lịch được lưu cục bộ trong SQLite.
 
 ### Kiểm tra kết nối Facebook

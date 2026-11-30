@@ -12,6 +12,7 @@ import calendar_view
 import catalog
 import facebook_connection
 import office
+import page_bulk
 import page_directory
 import profiles
 import reels
@@ -47,6 +48,7 @@ def initialize():
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         profiles.initialize(db)
+        page_bulk.initialize(db)
         facebook_connection.initialize(db)
         catalog.initialize(db)
         workflow.initialize(db)
@@ -73,7 +75,8 @@ ACTIONS = {
     "/tasks/advance": tasks.advance,
     "/pages": page_directory.create,
     "/pages/settings": page_directory.save,
-    "/pages/bulk": page_directory.bulk_update,
+    "/pages/bulk": page_bulk.apply,
+    "/pages/bulk/retry": page_bulk.retry,
     "/pages/profile": profiles.save,
     "/pages/templates": page_directory.save_template,
     "/pages/apply-template": page_directory.apply_template,
@@ -116,7 +119,8 @@ def application(environ, start_response):
                 [("Cache-Control", "no-store")], content_type="application/json; charset=utf-8",
             )
     if method == "GET" and path in (
-        "/", "/knowledge", "/reels/review", "/pages", "/pages/settings", "/calendar", "/products", "/trends",
+        "/", "/knowledge", "/reels/review", "/pages", "/pages/settings", "/pages/bulk/result",
+        "/calendar", "/products", "/trends",
     ):
         filters = parse_qs(environ.get("QUERY_STRING", ""))
         if path == "/knowledge":
@@ -137,6 +141,13 @@ def application(environ, start_response):
             page_title = "Quản lý Fanpage"
             with database() as db:
                 content = page_directory.directory(db, filters)
+        elif path == "/pages/bulk/result":
+            page_title = "Kết quả cập nhật Fanpage"
+            with database() as db:
+                content = page_bulk.report(db, filters.get("request_id", [""])[-1])
+            if content is None:
+                return response(start_response, "404 Not Found",
+                                'Không tìm thấy lần cập nhật. <a href="/pages">Về danh sách Fanpage</a>')
         elif path == "/pages/settings":
             with database() as db:
                 page = profiles.get(db, filters.get("page_id", [""])[-1])
@@ -226,7 +237,9 @@ th, td {{ border-bottom: 1px solid #d5ddd8; padding: .55rem; }}
         except (ValueError, sqlite3.IntegrityError) as error:
             message = str(error) if isinstance(error, ValueError) else "Dữ liệu bị trùng hoặc không hợp lệ."
             back = '<a href="/">Về trang chính</a>'
-            if path.startswith("/products"):
+            if path.startswith("/pages/bulk"):
+                back = '<a href="/pages">Về danh sách Fanpage</a>'
+            elif path.startswith("/products"):
                 back = '<a href="/products">Về kho sản phẩm</a>'
             elif path.startswith("/trends"):
                 back = '<a href="/trends">Về Radar xu hướng</a>'

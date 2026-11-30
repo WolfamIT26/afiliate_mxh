@@ -1,9 +1,12 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from html.parser import HTMLParser
 from io import BytesIO
 import os
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from threading import Barrier
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -13,6 +16,27 @@ import app
 import facebook_connection
 import reel_review
 from workflow import VIETNAM_TIME
+
+
+class HiddenFormFields(HTMLParser):
+    def __init__(self, html, action):
+        super().__init__()
+        self.action = action
+        self.forms = []
+        self.current = None
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form" and attrs.get("action") == self.action:
+            self.current = {}
+            self.forms.append(self.current)
+        if tag == "input" and self.current is not None and attrs.get("type") == "hidden":
+            self.current[attrs["name"]] = attrs["value"]
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.current = None
 
 
 class MultiFanpageTest(unittest.TestCase):
@@ -101,10 +125,117 @@ class MultiFanpageTest(unittest.TestCase):
         self.assertNotIn("Nội dung gốc", self.request(f"/pages/settings?page_id={child}")["body"])
         self.assertIn("Nội dung gốc", self.request("/pages/settings?page_id=1")["body"])
         self.submit("/pages/bulk", {"page_ids": [2, child], "state": "paused", "category": "Tạm nghỉ"})
-        self.submit("/pages/bulk", {"page_ids": [2, 9999], "state": "archived"}, status=400)
+        result = self.submit("/pages/bulk", {"page_ids": [2, 9999], "state": "archived"})
+        report = self.request(result["headers"]["Location"])["body"]
+        self.assertIn("Đã cập nhật 1/2 Fanpage", report)
+        self.assertIn("ID 9999", report)
+        self.assertIn("Không tìm thấy Fanpage", report)
         with app.database() as database:
-            states = database.execute("SELECT state, category FROM pages WHERE id IN (?, ?)", (2, child)).fetchall()
-            self.assertEqual([tuple(row) for row in states], [("paused", "Tạm nghỉ")] * 2)
+            states = database.execute("SELECT state, category FROM pages WHERE id IN (?, ?) ORDER BY id", (2, child))
+            self.assertEqual([tuple(row) for row in states], [("archived", "Tạm nghỉ"), ("paused", "Tạm nghỉ")])
+
+    def test_bulk_form_detects_stale_page_and_retries_only_the_reviewed_version(self):
+        app.initialize()
+        form, = HiddenFormFields(self.request("/pages")["body"], "/pages/bulk").forms
+        form.update(page_ids=[1, 2, 3], state="paused")
+        self.submit("/pages/profile", {"page_id": 2, "voice": "Giọng mới"})
+        receipt = self.submit("/pages/bulk", form)["headers"]["Location"]
+        app.initialize()
+        first_report = self.request(receipt)["body"]
+        self.assertIn("Đã cập nhật 2/3 Fanpage", first_report)
+        self.assertIn("Cấu hình đã thay đổi", first_report)
+        retry, = HiddenFormFields(first_report, "/pages/bulk/retry").forms
+        self.assertEqual(retry["page_id"], "2")
+
+        self.submit("/pages/settings", {"page_id": 2, "name": "Tủ Đồ Hay", "state": "active",
+                                         "category": "Thời trang mới"})
+        self.submit("/pages/bulk/retry", retry)
+        second_report = self.request(receipt)["body"]
+        self.assertIn("Đã cập nhật 2/3 Fanpage", second_report)
+        self.assertIn("Thời trang mới", second_report)
+        current_retry, = HiddenFormFields(second_report, "/pages/bulk/retry").forms
+        self.assertNotEqual(current_retry["version"], retry["version"])
+        self.submit("/pages/bulk/retry", retry)
+        self.assertEqual(self.request(receipt)["body"], second_report)
+
+        # Resending the original form or a completed retry must preserve later edits.
+        self.submit("/pages/bulk", {"page_ids": [1], "state": "archived"})
+        self.assertEqual(self.submit("/pages/bulk", form)["headers"]["Location"], receipt)
+        self.assertEqual(self.submit("/pages/bulk/retry", current_retry)["headers"]["Location"], receipt)
+        finished = self.request(receipt)["body"]
+        self.assertIn("Đã cập nhật 3/3 Fanpage", finished)
+        self.assertEqual(HiddenFormFields(finished, "/pages/bulk/retry").forms, [])
+        self.submit("/pages/bulk", {"page_ids": [2], "state": "active"})
+        self.submit("/pages/bulk/retry", current_retry)
+        with app.database() as db:
+            states = [tuple(row) for row in db.execute("SELECT state, category FROM pages ORDER BY id")]
+        self.assertEqual(states[0][0], "archived")
+        self.assertEqual(states[1], ("active", "Thời trang mới"))
+        self.assertEqual(states[2][0], "paused")
+
+    def test_concurrent_bulk_and_retry_isolate_constraint_failure_and_apply_once(self):
+        app.initialize()
+        with app.database() as db:
+            db.executescript("""
+                CREATE TABLE writes(page_id INTEGER);
+                CREATE TRIGGER log_page BEFORE UPDATE ON pages BEGIN
+                    INSERT INTO writes VALUES (OLD.id);
+                    SELECT CASE WHEN OLD.id = 2 THEN RAISE(FAIL, 'test constraint') END;
+                END;
+            """)
+        form, = HiddenFormFields(self.request("/pages")["body"], "/pages/bulk").forms
+        form.update(page_ids=[1, 2, 3, "01"], state="paused", category="Tháng 12")
+
+        def double_submit(path, fields):
+            barrier = Barrier(2)
+            def submit(_):
+                barrier.wait(timeout=5)
+                return self.submit(path, fields)["headers"]["Location"]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first, second = pool.map(submit, range(2))
+            self.assertEqual(first, second)
+            return first
+
+        receipt = double_submit("/pages/bulk", form)
+        report = self.request(receipt)["body"]
+        self.assertIn("Đã cập nhật 2/3 Fanpage", report)
+        retry, = HiddenFormFields(report, "/pages/bulk/retry").forms
+        self.assertEqual(retry["page_id"], "2")
+        with app.database() as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT page_id FROM writes ORDER BY page_id")], [1, 3])
+            db.execute("DROP TRIGGER log_page")
+            db.execute("CREATE TRIGGER log_ok AFTER UPDATE ON pages BEGIN INSERT INTO writes VALUES (NEW.id); END")
+        self.assertEqual(double_submit("/pages/bulk/retry", retry), receipt)
+        self.assertIn("Đã cập nhật 3/3 Fanpage", self.request(receipt)["body"])
+        with app.database() as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT page_id FROM writes ORDER BY page_id")], [1, 2, 3])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM pages WHERE state='paused' AND category='Tháng 12'").fetchone()[0], 3)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM page_bulk_requests").fetchone()[0], 1)
+
+    def test_bulk_validates_request_and_records_invalid_ids_without_touching_other_pages(self):
+        app.initialize()
+        form, = HiddenFormFields(self.request("/pages")["body"], "/pages/bulk").forms
+        for fields in ({"page_ids": [1]}, {"page_ids": [1], "state": "other"},
+                       {"page_ids": list(range(1, 22)), "state": "paused"},
+                       {"page_ids": [1], "category": "x" * 81},
+                       {"page_ids": [1], "state": "paused", "request_id": "bad"}):
+            with self.subTest(fields=fields):
+                self.submit("/pages/bulk", {**form, **fields}, status=400)
+        self.assertEqual(self.request("/pages/bulk/result?request_id=" + form["request_id"])["status"], 404)
+        form.update(page_ids=["1", "01", "", "<bad>", "9223372036854775808", 9999], state="paused")
+        receipt = self.submit("/pages/bulk", form)["headers"]["Location"]
+        report = self.request(receipt)["body"]
+        self.assertIn("Đã cập nhật 1/5 Fanpage", report)
+        self.assertIn("&lt;bad&gt;", report)
+        self.assertNotIn("<bad>", report)
+        self.assertEqual(HiddenFormFields(report, "/pages/bulk/retry").forms, [])
+        self.submit("/pages/bulk", {**form, "page_ids": [1, 2]}, status=400)
+        self.submit("/pages/bulk", {**form, "state": "archived"}, status=400)
+        self.submit("/pages/bulk/retry", {"request_id": form["request_id"], "page_id": 2}, status=400)
+        self.assertEqual(self.request(receipt)["body"], report)
+        with app.database() as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT state FROM pages ORDER BY id")],
+                             ["paused", "active", "active"])
 
     def test_calendar_holds_and_link_to_post(self):
         app.initialize()
