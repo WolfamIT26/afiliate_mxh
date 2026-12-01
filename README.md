@@ -26,6 +26,12 @@ Lịch của **Có Gì Hay** mặc định giữ khoảng cách ít nhất 168 g
 
 Lưu Facebook Page ID trong cài đặt trang. Trên máy chạy app, đặt `AFFILIATE_FB_PAGE_TOKEN_<PAGE_ID>` cho từng trang và `AFFILIATE_FB_APP_TOKEN` cho ứng dụng Meta. Nếu một trang thuộc ứng dụng Meta khác, đặt riêng `AFFILIATE_FB_APP_TOKEN_<PAGE_ID>`. Đặt `AFFILIATE_FB_GRAPH_VERSION` thành phiên bản Graph API ứng dụng đang dùng. Khởi động lại app rồi bấm **Kiểm tra kết nối** trong cài đặt Fanpage. Kết quả ghi nhận Page ID và quyền khai báo trong token. Lập lịch cục bộ, phát hành thật, bình luận và đồng bộ số liệu là các luồng riêng.
 
+## Chuẩn bị sản phẩm affiliate
+
+Trong **Sản phẩm → Mẫu sản phẩm chờ đối soát**, lưu từng link gốc hoặc chọn **Nhập mẫu từ CSV hoặc bảng tính**. Bạn có thể mở tệp CSV, TSV hoặc dán dữ liệu. Nút nhập tạo hồ sơ ở trạng thái chờ. Nhập lại cùng link gốc và phân loại sẽ giữ hồ sơ hiện có.
+
+Bổ sung tên, shop, link affiliate, căn cứ link thuộc tài khoản của bạn và đúng phân loại, điều kiện hoa hồng cùng nguồn tư liệu được phép dùng. Khi đã kiểm tra các thông tin này, chọn **Đã đối chiếu hồ sơ · Chuyển vào kho**. Ứng dụng ghi giờ bàn giao và giữ liên kết với bản nháp cũ nếu link đã có trong kho. Bài dùng link đang chờ đối soát sẽ hiện lối mở hồ sơ khi duyệt hoặc lên lịch. Nếu phải thay link, hãy chọn lại sản phẩm và sửa link trong caption của bản nháp. Người vận hành đối chiếu bằng dữ liệu từ tài khoản affiliate.
+
 ## Lập kế hoạch cảnh Reel
 
 Tạo bản nháp, mở **Thêm cảnh Reel 9:16** rồi nhập prompt và thời lượng từng cảnh theo thứ tự. App hiển thị tổng thời lượng. Hãy kiểm tra kế hoạch trước khi duyệt bài. Tính năng này lưu kế hoạch cảnh, chưa gọi dịch vụ tạo video.
