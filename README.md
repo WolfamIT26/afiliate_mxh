@@ -20,6 +20,8 @@ Sau khi đổi trạng thái hoặc nhóm cho nhiều Fanpage, màn hình kết 
 
 **Hôm nay** tổng hợp bản nháp và lịch sắp tới. **Lịch đăng** hiển thị lịch 7 ngày theo từng Fanpage hoặc toàn hệ thống (giờ Việt Nam). Bấm vào lịch để mở bài và hủy lịch nếu cần. Khi tạm dừng hoặc lưu trữ một trang, lịch cũ được giữ và đánh dấu. Trang lưu trữ cũng không nhận bài nháp hoặc phiếu mới. Lịch được lưu cục bộ trong SQLite.
 
+Lịch của **Có Gì Hay** mặc định giữ khoảng cách ít nhất 168 giờ giữa hai bài cùng món. Khi giờ mới trùng khoảng này, ứng dụng chỉ ra bài và giờ đã giữ chỗ. Hủy lịch sẽ trả lại chỗ đó. Ứng dụng nhận ra các link Shopee khác nhau cùng trỏ tới một cặp mã shop và sản phẩm nếu có đường dẫn sản phẩm đầy đủ. Với link rút gọn, hãy lưu thêm link gốc. Bạn có thể bật hoặc tắt quy tắc ở cài đặt từng Fanpage. Lịch chỉ đối chiếu các bài đã có trong ứng dụng.
+
 ### Kiểm tra kết nối Facebook
 
 Lưu Facebook Page ID trong cài đặt trang. Trên máy chạy app, đặt `AFFILIATE_FB_PAGE_TOKEN_<PAGE_ID>` cho từng trang và `AFFILIATE_FB_APP_TOKEN` cho ứng dụng Meta. Nếu một trang thuộc ứng dụng Meta khác, đặt riêng `AFFILIATE_FB_APP_TOKEN_<PAGE_ID>`. Đặt `AFFILIATE_FB_GRAPH_VERSION` thành phiên bản Graph API ứng dụng đang dùng. Khởi động lại app rồi bấm **Kiểm tra kết nối** trong cài đặt Fanpage. Kết quả ghi nhận Page ID và quyền khai báo trong token. Lập lịch cục bộ, phát hành thật, bình luận và đồng bộ số liệu là các luồng riêng.

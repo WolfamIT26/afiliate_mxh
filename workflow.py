@@ -3,6 +3,7 @@ from html import escape
 from urllib.parse import urlencode
 
 import activity
+import product_schedule
 import profiles
 import reel_review
 import reels
@@ -148,6 +149,9 @@ def schedule(db, fields):
     local = local.replace(tzinfo=VIETNAM_TIME)
     if local <= datetime.now(VIETNAM_TIME):
         raise ValueError("Thời gian lên lịch phải ở tương lai.")
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+    product_schedule.check_gap(db, fields.get("id"), local)
     result = db.execute("""
         UPDATE posts SET status = 'scheduled', scheduled_at = ?
         WHERE id = ? AND status = 'approved'

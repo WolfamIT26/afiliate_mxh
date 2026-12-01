@@ -45,6 +45,7 @@ def initialize(db):
         "state": "TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'paused', 'archived'))",
         "category": "TEXT NOT NULL DEFAULT ''",
         "facebook_id": "TEXT",
+        "product_gap_enabled": "INTEGER NOT NULL DEFAULT 0 CHECK (product_gap_enabled IN (0, 1))",
     }.items():
         if key not in page_columns:
             db.execute(f"ALTER TABLE pages ADD COLUMN {key} {definition}")
@@ -72,6 +73,8 @@ def initialize(db):
             page = db.execute("SELECT id FROM pages WHERE name = ?", (name,)).fetchone()
             db.execute("UPDATE pages SET category = ? WHERE id = ?", (category, page["id"]))
             write_profile(db, page["id"], content)
+    if "product_gap_enabled" not in page_columns:
+        db.execute("UPDATE pages SET product_gap_enabled = 1 WHERE name = ?", ("Có Gì Hay",))
 
 
 PAGE_WITH_PROFILE = """
