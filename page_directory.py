@@ -54,8 +54,13 @@ def save(db, fields):
     state = fields.get("state")
     if state not in profiles.PAGE_STATES:
         raise ValueError("Chọn trạng thái Fanpage hợp lệ.")
-    db.execute("UPDATE pages SET name = ?, category = ?, facebook_id = ?, state = ? WHERE id = ?",
-               (name, category, facebook_id, state, page["id"]))
+    gap = fields.get("product_gap_enabled", str(page["product_gap_enabled"]))
+    if gap not in ("0", "1"):
+        raise ValueError("Chọn một quy tắc lặp sản phẩm trong danh sách.")
+    db.execute(
+        "UPDATE pages SET name = ?, category = ?, facebook_id = ?, state = ?, product_gap_enabled = ? WHERE id = ?",
+        (name, category, facebook_id, state, int(gap), page["id"]),
+    )
     if facebook_id != page["facebook_id"]:
         db.execute("DELETE FROM facebook_checks WHERE page_id = ?", (page["id"],))
     profiles.save(db, fields)
@@ -222,6 +227,9 @@ def settings(db, page):
                     <label>Nhóm <input name="category" maxlength="80" value="{escape(page['category'])}"></label>
                     <label>Facebook Page ID <input id="facebook-page-id" name="facebook_id" inputmode="numeric" maxlength="32" value="{escape(page['facebook_id'] or '')}"></label>
                     <label>Trạng thái <select name="state">{states}</select></label>
+                    <label>Lặp sản phẩm trên lịch <select name="product_gap_enabled">
+                        {options([(0, "Không giới hạn"), (1, "Cách ít nhất 7 ngày")], page['product_gap_enabled'])}
+                    </select></label>
                 </div>
                 <p>Tạm dừng giữ lịch đã lưu và chặn lịch mới. Lưu trữ cũng chặn tạo bản nháp và phiếu mới. Có thể kích hoạt lại trong phần trạng thái.</p>
                 <div class="profile-fields">{profiles.profile_fields(page)}</div>

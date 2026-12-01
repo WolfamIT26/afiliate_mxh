@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
 from html import escape
+import re
 from urllib.parse import urlencode
 
 import activity
+import product_schedule
 import profiles
 import reel_review
 import reels
@@ -86,6 +88,55 @@ def latest_version(db, post_id):
     ).fetchone()[0]
 
 
+def pending_affiliate_review(db, post_id):
+    pending = db.execute("""
+        SELECT links.sample_id FROM posts
+        JOIN products ON products.id = posts.product_id
+        JOIN product_sample_links AS links ON links.url = products.url
+        WHERE posts.id = ? AND NOT EXISTS (
+            SELECT 1 FROM product_samples WHERE product_id = products.id
+        )
+        ORDER BY links.sample_id LIMIT 1
+    """, (post_id,)).fetchone()
+    if pending:
+        return pending
+    previous = db.execute("""
+        SELECT samples.id AS sample_id, posts.body, links.url FROM posts
+        JOIN product_samples AS samples ON samples.product_id = posts.product_id
+        JOIN product_sample_links AS links ON links.sample_id = samples.id
+        WHERE posts.id = ? AND links.url <> samples.affiliate_url AND instr(posts.body, links.url) > 0
+    """, (post_id,))
+    for row in previous:
+        urls = re.findall(r"""https?://[^\s<>"']+""", row["body"])
+        if any(row["url"] in (token, token.rstrip(".,;:!?…)]}»”’")) for token in urls):
+            return row
+    return None
+
+
+def require_reviewed_link(db, post_id):
+    pending = pending_affiliate_review(db, post_id)
+    if pending:
+        raise ValueError(f"Link của bài cần đối soát ở hồ sơ sản phẩm #{pending['sample_id']}. "
+                         "Nếu link đã đổi, hãy cập nhật sản phẩm và link trong caption.")
+
+
+def reopen_for_link(db, fields):
+    post_id = fields.get("id")
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+    if not pending_affiliate_review(db, post_id):
+        raise ValueError("Bài này không có link đang chờ đối soát.")
+    result = db.execute("""
+        UPDATE posts SET status = 'draft' WHERE id = ? AND status = 'approved'
+        AND page_id IN (SELECT id FROM pages WHERE state <> 'archived')
+    """, (post_id,))
+    if not result.rowcount:
+        raise ValueError("Chỉ trả về nháp được bài đã duyệt của Fanpage chưa lưu trữ.")
+    db.execute("UPDATE reel_reviews SET checked_at = NULL WHERE post_id = ?", (post_id,))
+    activity.record(db, post_id, "link_returned")
+    return post_location(db, post_id)
+
+
 def edit_post(db, fields):
     body = post_body(fields)
     if not db.in_transaction:
@@ -128,6 +179,7 @@ def approve(db, fields):
         _, _, reel_revision = reel_review.snapshot(db, post_id)
         if fields["reel_revision"] != reel_revision:
             raise ValueError("Kế hoạch hoặc clip Reel đã thay đổi. Mở lại bài trước khi duyệt.")
+    require_reviewed_link(db, post_id)
     reel_review.require_for_approval(db, post_id)
     result = db.execute("""
         UPDATE posts SET status = 'approved'
@@ -148,6 +200,10 @@ def schedule(db, fields):
     local = local.replace(tzinfo=VIETNAM_TIME)
     if local <= datetime.now(VIETNAM_TIME):
         raise ValueError("Thời gian lên lịch phải ở tương lai.")
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+    require_reviewed_link(db, fields.get("id"))
+    product_schedule.check_gap(db, fields.get("id"), local)
     result = db.execute("""
         UPDATE posts SET status = 'scheduled', scheduled_at = ?
         WHERE id = ? AND status = 'approved'
@@ -312,6 +368,15 @@ def post_card(db, row, product_choices, focused, revision_before):
         url = escape(row["affiliate_url"])
         name = escape(row["product"])
         product = f'<p><a href="{url}" rel="noreferrer">{name}</a><br>{url}</p>'
+        pending = pending_affiliate_review(db, post_id)
+        if pending:
+            product += (f'<p>Kiểm tra link gắn với bài và link trong caption. '
+                        f'<a href="/products/samples?id={pending["sample_id"]}">Mở hồ sơ sản phẩm</a>.</p>')
+            if row["status"] != "scheduled":
+                action = ""
+            if row["status"] == "approved" and row["page_state"] != "archived":
+                action = (f'<form method="post" action="/posts/reopen-link">'
+                          f'<button name="id" value="{post_id}">Trả về nháp để sửa link</button></form>')
     if focused:
         revisions += version_history(db, post_id, post_url, revision_before)
     else:

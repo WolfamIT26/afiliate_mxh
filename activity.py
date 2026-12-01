@@ -8,6 +8,7 @@ EVENT_LABELS = {
     "trend_promoted": "Tạo bản nháp từ Radar",
     "scene_added": "Thêm cảnh Reel",
     "post_approved": "Duyệt bài",
+    "link_returned": "Trả bài về nháp để sửa link",
     "post_scheduled": "Lưu lịch đăng",
     "post_unscheduled": "Hủy lịch đăng",
 }
