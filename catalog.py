@@ -1,8 +1,9 @@
 import csv
 from html import escape
 from io import StringIO
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
+from product_schedule import shopee_item_key
 from workflow import options
 
 PLATFORMS = {
@@ -52,6 +53,21 @@ def source_fields(fields):
         raise ValueError("Chọn sàn có trong danh sách.")
     source = fields.get("source_url", "").strip()
     return platform, validate_url(source, "link sản phẩm gốc") if source else ""
+
+
+def same_source(first, second):
+    if first == second:
+        return True
+    item = shopee_item_key({"source_url": first, "url": ""})
+    if item is None or item != shopee_item_key({"source_url": second, "url": ""}):
+        return False
+
+    def selectors(url):
+        parts = urlsplit(url)
+        params = parse_qsl(parts.query, keep_blank_values=True)
+        return parts.fragment, sorted((k, v) for k, v in params if not k.casefold().startswith("utm_"))
+
+    return selectors(first) == selectors(second)
 
 
 def add_product(db, fields):
@@ -107,11 +123,22 @@ def import_products(db, fields):
 def update_source(db, fields):
     platform, source = source_fields(fields)
     submitted_id = fields.get("id")
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+    checked = db.execute("SELECT id, platform, source_url FROM product_samples WHERE product_id = ?",
+                         (submitted_id,)).fetchone()
+    if checked and ((checked["platform"] and platform != checked["platform"])
+                    or not same_source(checked["source_url"], source)):
+        raise ValueError(f"Mở hồ sơ #{checked['id']} và chọn Đối soát lại trước khi đổi sàn hoặc nguồn sản phẩm.")
     result = db.execute("UPDATE products SET platform = ?, source_url = ? WHERE id = ?",
                         (platform, source, submitted_id))
     if result.rowcount != 1:
         raise ValueError("Không tìm thấy sản phẩm.")
     product_id = db.execute("SELECT id FROM products WHERE id = ?", (submitted_id,)).fetchone()["id"]
+    return product_location(db, product_id)
+
+
+def product_location(db, product_id):
     newer = db.execute("SELECT COUNT(*) FROM products WHERE id > ?", (product_id,)).fetchone()[0]
     return f"/products?p={newer // PAGE_SIZE + 1}#product-{product_id}"
 
@@ -170,7 +197,8 @@ def directory(db, filters):
     last = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
     number = min(number, last)
     products = db.execute(
-        "SELECT id, name, url, platform, source_url FROM products " + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+        """SELECT products.*, (SELECT id FROM product_samples WHERE product_id = products.id) AS sample_id
+           FROM products """ + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
         (*values, PAGE_SIZE, (number - 1) * PAGE_SIZE),
     ).fetchall()
     filters_html = options([("all", "Tất cả sàn"), *PLATFORMS.items()], platform)
@@ -181,7 +209,9 @@ def directory(db, filters):
             links.append(f'<a href="/products?{params}">{label}</a>')
     pagination = f'<nav aria-label="Trang sản phẩm">Trang {number}/{last} {" ".join(links)}</nav>' if last > 1 else ""
     return f"""
-        <section><h2>Thêm sản phẩm</h2>{add_form(show_source=True)}</section>
+        <section><h2>Thêm sản phẩm</h2>
+            <p><a href="/products/samples">Mẫu sản phẩm chờ đối soát</a></p>
+            {add_form(show_source=True)}</section>
         {import_section(filters)}
         <section><h2>Danh sách sản phẩm</h2>
             <form method="get" action="/products" class="form-row" role="search">
@@ -229,12 +259,14 @@ def product_card(product):
     source = product["source_url"]
     source_link = f'<a href="{escape(source)}" rel="noreferrer">Mở link sản phẩm gốc</a>' if source else ""
     affiliate_url = escape(product["url"])
+    dossier = (f'<p><a href="/products/samples?id={product["sample_id"]}">Xem hồ sơ đã đối soát</a></p>'
+               if product["sample_id"] is not None else "")
     return f"""
         <article id="product-{product_id}">
             <h3>{escape(product["name"])}</h3>
             <p>{PLATFORMS[product["platform"]]}</p>
             <p>Link affiliate<br><a href="{affiliate_url}" rel="noreferrer">{affiliate_url}</a></p>
-            {source_link}
+            {source_link}{dossier}
             <details><summary>Cập nhật sàn và link gốc</summary>
                 <form method="post" action="/products/source">
                     <input type="hidden" name="id" value="{product_id}">

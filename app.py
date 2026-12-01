@@ -14,6 +14,7 @@ import facebook_connection
 import office
 import page_bulk
 import page_directory
+import product_samples
 import profiles
 import reels
 import reel_media
@@ -51,6 +52,7 @@ def initialize():
         page_bulk.initialize(db)
         facebook_connection.initialize(db)
         catalog.initialize(db)
+        product_samples.initialize(db)
         workflow.initialize(db)
         trend_radar.initialize(db)
         reels.initialize(db)
@@ -84,6 +86,11 @@ ACTIONS = {
     "/products": catalog.add_product,
     "/products/import": catalog.import_products,
     "/products/source": catalog.update_source,
+    "/products/samples": product_samples.create,
+    "/products/samples/import": product_samples.import_samples,
+    "/products/samples/save": product_samples.save,
+    "/products/samples/handoff": product_samples.handoff,
+    "/products/samples/reopen": product_samples.reopen,
     "/posts": workflow.add_post,
     "/posts/edit": workflow.edit_post,
     "/trends": trend_radar.create,
@@ -94,6 +101,7 @@ ACTIONS = {
     "/reels/scenes/delete": reels.delete_scene,
     "/reels/review/confirm": reel_review.confirm,
     "/posts/approve": workflow.approve,
+    "/posts/reopen-link": workflow.reopen_for_link,
     "/posts/schedule": workflow.schedule,
     "/posts/unschedule": workflow.cancel_schedule,
 }
@@ -120,7 +128,7 @@ def application(environ, start_response):
             )
     if method == "GET" and path in (
         "/", "/knowledge", "/reels/review", "/pages", "/pages/settings", "/pages/bulk/result",
-        "/calendar", "/products", "/trends",
+        "/calendar", "/products", "/products/samples", "/trends",
     ):
         filters = parse_qs(environ.get("QUERY_STRING", ""))
         if path == "/knowledge":
@@ -163,6 +171,12 @@ def application(environ, start_response):
             page_title = "Kho sản phẩm affiliate"
             with database() as db:
                 content = catalog.directory(db, filters)
+        elif path == "/products/samples":
+            page_title = "Mẫu sản phẩm affiliate"
+            with database() as db:
+                content = product_samples.directory(db, filters)
+            if content is None:
+                return response(start_response, "404 Not Found", "Không tìm thấy mẫu sản phẩm.")
         elif path == "/trends":
             page_title = "Radar xu hướng"
             with database() as db:
@@ -224,7 +238,8 @@ th, td {{ border-bottom: 1px solid #d5ddd8; padding: .55rem; }}
         fields = {}
         try:
             length = int(environ.get("CONTENT_LENGTH") or 0)
-            limit = catalog.MAX_IMPORT_FORM_BYTES if path == "/products/import" else 65536
+            imports = ("/products/import", "/products/samples/import")
+            limit = catalog.MAX_IMPORT_FORM_BYTES if path in imports else 65536
             if not 0 <= length <= limit:
                 return response(start_response, "413 Content Too Large", "Dữ liệu quá lớn.")
             form = environ["wsgi.input"].read(length).decode("utf-8")
@@ -239,6 +254,11 @@ th, td {{ border-bottom: 1px solid #d5ddd8; padding: .55rem; }}
             back = '<a href="/">Về trang chính</a>'
             if path.startswith("/pages/bulk"):
                 back = '<a href="/pages">Về danh sách Fanpage</a>'
+            elif path.startswith("/products/samples"):
+                sample_id = fields.get("id", "")
+                target = (product_samples.location(sample_id)
+                          if sample_id.isascii() and sample_id.isdecimal() else "/products/samples")
+                back = f'<a href="{target}">Mở lại mẫu sản phẩm</a>'
             elif path.startswith("/products"):
                 back = '<a href="/products">Về kho sản phẩm</a>'
             elif path.startswith("/trends"):
