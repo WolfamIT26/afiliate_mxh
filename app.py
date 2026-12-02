@@ -263,7 +263,7 @@ th, td {{ border-bottom: 1px solid #d5ddd8; padding: .55rem; }}
                 back = '<a href="/products">Về kho sản phẩm</a>'
             elif path.startswith("/trends"):
                 back = '<a href="/trends">Về Radar xu hướng</a>'
-            elif path in ("/posts/edit", "/posts/approve"):
+            elif path in ("/posts/edit", "/posts/approve", "/posts/schedule", "/posts/reopen-link"):
                 post_id = fields.get("id", "")
                 if 1 <= len(post_id) <= 19 and post_id.isascii() and post_id.isdecimal():
                     back = f'<a href="/?post_id={post_id}#post-{post_id}">Mở lại bài viết</a>'
