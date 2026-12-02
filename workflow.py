@@ -1,7 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from html import escape
 import re
-from urllib.parse import urlencode
+from typing import NamedTuple
+from urllib.parse import urlencode, urlsplit
 
 import activity
 import product_schedule
@@ -13,6 +14,8 @@ VIETNAM_TIME = timezone(timedelta(hours=7))
 STATUS_LABELS = {"draft": "Bản nháp", "approved": "Đã duyệt", "scheduled": "Đã lên lịch"}
 POSTS_PER_PAGE = 25
 VERSIONS_PER_PAGE = 10
+CAPTION_URL = re.compile(r"""(?<![\w./@-])(?:https?://|(?:[\w-]+\.)+[a-z]{2,}/)[^\s<>"“”«»]+""", re.I)
+TRAILING_PUNCTUATION = ".,;:!?…)]}'’"
 
 
 def initialize(db):
@@ -88,43 +91,73 @@ def latest_version(db, post_id):
     ).fetchone()[0]
 
 
-def pending_affiliate_review(db, post_id):
-    pending = db.execute("""
-        SELECT links.sample_id FROM posts
+class AffiliateLinkIssue(NamedTuple):
+    message: str
+    sample_id: int | None
+
+
+def has_mismatched_purchase_link(db, body, expected):
+    expected_target = urlsplit(expected)
+    for match in CAPTION_URL.finditer(body):
+        raw = match.group()
+        if not raw.lower().startswith(("https://", "http://")):
+            raw = "https://" + raw
+        if raw.startswith(expected) and not raw[len(expected):].strip(TRAILING_PUNCTUATION):
+            continue
+        url = raw.rstrip(TRAILING_PUNCTUATION)
+        try:
+            target = urlsplit(url)
+            host = target.hostname
+        except ValueError:
+            continue
+        if host in {"s.shopee.vn", "shope.ee", "shp.ee", "vn.shp.ee"}:
+            return True
+        if product_schedule.shopee_item_key({"source_url": url, "url": ""}):
+            return True
+        if (host, target.path) == (expected_target.hostname, expected_target.path):
+            return True
+        known = db.execute("""
+            SELECT 1 FROM products WHERE url IN (:raw, :url)
+            UNION ALL SELECT 1 FROM product_sample_links WHERE url IN (:raw, :url)
+            LIMIT 1
+        """, {"raw": raw, "url": url}).fetchone()
+        if known:
+            return True
+    return False
+
+
+def affiliate_link_issue(db, post_id):
+    post = db.execute("""
+        SELECT posts.body, products.name, products.url, samples.id AS reviewed_sample,
+               (SELECT MIN(sample_id) FROM product_sample_links WHERE url = products.url) AS known_sample
+        FROM posts
         JOIN products ON products.id = posts.product_id
-        JOIN product_sample_links AS links ON links.url = products.url
-        WHERE posts.id = ? AND NOT EXISTS (
-            SELECT 1 FROM product_samples WHERE product_id = products.id
-        )
-        ORDER BY links.sample_id LIMIT 1
+        LEFT JOIN product_samples AS samples ON samples.product_id = products.id
+        WHERE posts.id = ?
     """, (post_id,)).fetchone()
-    if pending:
-        return pending
-    previous = db.execute("""
-        SELECT samples.id AS sample_id, posts.body, links.url FROM posts
-        JOIN product_samples AS samples ON samples.product_id = posts.product_id
-        JOIN product_sample_links AS links ON links.sample_id = samples.id
-        WHERE posts.id = ? AND links.url <> samples.affiliate_url AND instr(posts.body, links.url) > 0
-    """, (post_id,))
-    for row in previous:
-        urls = re.findall(r"""https?://[^\s<>"']+""", row["body"])
-        if any(row["url"] in (token, token.rstrip(".,;:!?…)]}»”’")) for token in urls):
-            return row
+    if post is None:
+        return None
+    if post["reviewed_sample"] is None and post["known_sample"] is not None:
+        return AffiliateLinkIssue(f"Link của bài cần đối soát ở hồ sơ sản phẩm #{post['known_sample']}.",
+                                  post["known_sample"])
+    if has_mismatched_purchase_link(db, post["body"], post["url"]):
+        return AffiliateLinkIssue(f"Link mua trong caption không khớp với sản phẩm “{post['name']}”. "
+                                  f"Hãy chọn lại sản phẩm hoặc sửa link mua thành {post['url']}.",
+                                  post["reviewed_sample"])
     return None
 
 
 def require_reviewed_link(db, post_id):
-    pending = pending_affiliate_review(db, post_id)
-    if pending:
-        raise ValueError(f"Link của bài cần đối soát ở hồ sơ sản phẩm #{pending['sample_id']}. "
-                         "Nếu link đã đổi, hãy cập nhật sản phẩm và link trong caption.")
+    issue = affiliate_link_issue(db, post_id)
+    if issue:
+        raise ValueError(issue.message)
 
 
 def reopen_for_link(db, fields):
     post_id = fields.get("id")
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
-    if not pending_affiliate_review(db, post_id):
+    if not affiliate_link_issue(db, post_id):
         raise ValueError("Bài này không có link đang chờ đối soát.")
     result = db.execute("""
         UPDATE posts SET status = 'draft' WHERE id = ? AND status = 'approved'
@@ -368,10 +401,11 @@ def post_card(db, row, product_choices, focused, revision_before):
         url = escape(row["affiliate_url"])
         name = escape(row["product"])
         product = f'<p><a href="{url}" rel="noreferrer">{name}</a><br>{url}</p>'
-        pending = pending_affiliate_review(db, post_id)
-        if pending:
-            product += (f'<p>Kiểm tra link gắn với bài và link trong caption. '
-                        f'<a href="/products/samples?id={pending["sample_id"]}">Mở hồ sơ sản phẩm</a>.</p>')
+        issue = affiliate_link_issue(db, post_id)
+        if issue:
+            dossier = (f' <a href="/products/samples?id={issue.sample_id}">Mở hồ sơ sản phẩm</a>.'
+                       if issue.sample_id is not None else "")
+            product += f'<p>{escape(issue.message)}{dossier}</p>'
             if row["status"] != "scheduled":
                 action = ""
             if row["status"] == "approved" and row["page_state"] != "archived":
