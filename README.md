@@ -32,6 +32,8 @@ Trong **Sản phẩm → Mẫu sản phẩm chờ đối soát**, lưu từng li
 
 Bổ sung tên, shop, link affiliate, căn cứ link thuộc tài khoản của bạn và đúng phân loại, điều kiện hoa hồng cùng nguồn tư liệu được phép dùng. Khi đã kiểm tra các thông tin này, chọn **Đã đối chiếu hồ sơ · Chuyển vào kho**. Ứng dụng ghi giờ bàn giao và giữ liên kết với bản nháp cũ nếu link đã có trong kho. Bài dùng link đang chờ đối soát sẽ hiện lối mở hồ sơ khi duyệt hoặc lên lịch. Nếu phải thay link, hãy chọn lại sản phẩm và sửa link trong caption của bản nháp. Người vận hành đối chiếu bằng dữ liệu từ tài khoản affiliate.
 
+Khi bài gắn một sản phẩm, app kiểm tra cả các link mua trong caption lúc duyệt và lúc lưu lịch. Ví dụ, nếu đã chọn khăn T978 mà caption còn link Shopee của máy xay, app hiện tên và link đúng của khăn. Với bài đã duyệt, chọn **Trả về nháp để sửa link**, lưu caption rồi duyệt lại.
+
 ## Lập kế hoạch cảnh Reel
 
 Tạo bản nháp, mở **Thêm cảnh Reel 9:16** rồi nhập prompt và thời lượng từng cảnh theo thứ tự. App hiển thị tổng thời lượng. Hãy kiểm tra kế hoạch trước khi duyệt bài. Tính năng này lưu kế hoạch cảnh, chưa gọi dịch vụ tạo video.
